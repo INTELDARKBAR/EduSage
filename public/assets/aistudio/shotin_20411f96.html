@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shotin — বাংলা এআই বন্ধু</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@700&family=Hind+Siliguri:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f1f5f9; --surface:#fff; --ink:#0f172a; --mute:#556275;
+  --line:#e2e8f0; --edge:#cbd5e1;
+  --accent:#2563eb; --accent-deep:#1e40af; --accent-soft:#eff6ff;
+  --raise:0 3px 0 var(--edge),0 8px 16px -6px rgba(51,65,85,.22),inset 0 1px 0 #fff;
+  --sunk:inset 0 3px 7px rgba(51,65,85,.13),inset 0 -1px 0 #fff;
+  color-scheme:light;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{
+  background:radial-gradient(circle at 15% 10%,#fff 0,transparent 45%),linear-gradient(160deg,#f8fafc,#e2e8f0);
+  color:var(--ink);
+  font:400 16px/1.65 "Hind Siliguri","Noto Sans Bengali","Segoe UI",sans-serif;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  -webkit-font-smoothing:antialiased;
+}
+.app{display:flex;flex-direction:column;height:100%;max-width:800px;margin:0 auto;background:#f8fafc}
+
+header{
+  display:flex;align-items:center;gap:12px;padding:14px 18px;
+  background:linear-gradient(#fff,#fbfcfd);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 8px 20px -14px rgba(51,65,85,.4);
+  position:relative;z-index:2;
+}
+.logo{
+  width:46px;height:46px;flex:none;border-radius:15px;
+  display:grid;place-items:center;color:#fff;
+  font:700 25px/1 "Baloo Da 2",sans-serif;
+  background:radial-gradient(circle at 30% 22%,#93c5fd,#2563eb 48%,#1d4ed8);
+  box-shadow:0 5px 0 var(--accent-deep),0 12px 18px -5px rgba(37,99,235,.55),inset 0 2px 2px rgba(255,255,255,.55);
+  text-shadow:0 2px 2px rgba(15,23,42,.4);
+  transform:perspective(220px) rotateX(8deg) rotateY(-12deg);
+}
+.title{flex:1;min-width:0}
+.title b{display:block;font:700 22px/1.15 "Baloo Da 2",sans-serif}
+.title span{font-size:13px;color:var(--mute)}
+.tools{display:flex;gap:9px}
+
+.tools button,.chips button,.retry{
+  background:linear-gradient(#fff,#f8fafc);
+  border:1px solid var(--line);border-radius:12px;
+  color:var(--ink);font:500 14px/1.5 "Hind Siliguri",sans-serif;
+  cursor:pointer;box-shadow:var(--raise);
+  transition:transform .08s,box-shadow .08s,color .15s;
+}
+.tools button{height:38px;padding:0 13px}
+.tools button:hover,.chips button:hover,.retry:hover{color:var(--accent)}
+.tools button:active,.chips button:active,.retry:active{transform:translateY(3px);box-shadow:0 0 0 var(--edge)}
+.tools button[aria-pressed="false"]{
+  background:var(--bg);color:var(--mute);text-decoration:line-through;
+  box-shadow:var(--sunk);transform:translateY(2px);
+}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+#chat{flex:1;min-height:0;overflow-y:auto;padding:24px 18px;display:flex;flex-direction:column;gap:20px;scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.msg{display:flex;flex-direction:column;gap:12px;max-width:86%;flex:none}
+.msg.user{align-self:flex-end;align-items:flex-end}
+.msg.bot{align-self:flex-start}
+.bubble{padding:12px 17px;border-radius:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.user .bubble{
+  color:#fff;border-bottom-right-radius:6px;
+  background:linear-gradient(165deg,#2f6fed,#1d4ed8);
+  box-shadow:0 3px 0 var(--accent-deep),0 12px 20px -8px rgba(37,99,235,.6),inset 0 1px 0 rgba(255,255,255,.35);
+}
+.bot .bubble{
+  background:linear-gradient(#fff,#ffffff);border:1px solid var(--line);
+  border-bottom-left-radius:6px;
+  box-shadow:0 3px 0 var(--edge),0 14px 24px -12px rgba(51,65,85,.3),inset 0 1px 0 #fff;
+}
+.bubble code{background:var(--accent-soft);color:var(--accent-deep);padding:1px 6px;border-radius:6px;font:.9em ui-monospace,Menlo,monospace}
+.user .bubble code{background:rgba(255,255,255,.2);color:#fff}
+
+.imgbox{
+  width:420px;max-width:100%;min-width:min(420px,72vw);aspect-ratio:3/2;
+  border:6px solid #fff;border-radius:20px;overflow:hidden;
+  background:var(--bg);display:grid;place-items:center;
+  box-shadow:0 5px 0 var(--edge),0 20px 30px -14px rgba(51,65,85,.45);
+}
+.imgbox.loading{background:linear-gradient(100deg,#e9eef5 30%,#fafbfc 50%,#e9eef5 70%) 0 0/300% 100%;animation:sh 1.4s linear infinite}
+.imgbox img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+.retry{padding:9px 14px}
+@keyframes sh{to{background-position:-300% 0}}
+
+.bot .dots{display:flex;gap:6px;padding:16px 19px}
+.dots i{width:9px;height:9px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#93c5fd,var(--accent) 65%);animation:b 1s infinite}
+.dots i:nth-child(2){animation-delay:.15s}
+.dots i:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-5px);opacity:1}}
+
+.chips{display:flex;flex-wrap:wrap;gap:11px;padding-bottom:4px}
+.chips button{padding:9px 15px;text-align:left}
+
+form{
+  display:flex;gap:10px;align-items:flex-end;padding:14px 16px 18px;
+  background:linear-gradient(#fff,#f8fafc);border-top:1px solid var(--line);
+  box-shadow:0 -8px 20px -14px rgba(51,65,85,.35);
+}
+textarea{
+  flex:1;min-width:0;resize:none;max-height:140px;
+  background:#f1f5f9;color:var(--ink);
+  border:1px solid var(--line);border-radius:16px;
+  padding:11px 16px;font:inherit;line-height:1.5;box-shadow:var(--sunk);
+}
+textarea::placeholder{color:var(--mute)}
+textarea:focus{outline:none;border-color:var(--accent);background:#fff;box-shadow:var(--sunk),0 0 0 3px rgba(37,99,235,.18)}
+#send{
+  height:48px;padding:0 22px;margin-bottom:4px;border:0;border-radius:16px;
+  color:#fff;font:600 16px "Hind Siliguri",sans-serif;cursor:pointer;
+  background:linear-gradient(#2f6fed,#1d4ed8);
+  box-shadow:0 3px 0 var(--accent-deep),0 10px 18px -6px rgba(37,99,235,.6),inset 0 1px 0 rgba(255,255,255,.4);
+  transition:transform .08s,box-shadow .08s;
+}
+#send:active:not(:disabled){transform:translateY(3px);box-shadow:0 0 0 var(--accent-deep)}
+#send:disabled{opacity:.55;cursor:default}
+
+@media (min-width:840px) and (min-height:560px){
+  body{padding:28px}
+  .app{
+    border-radius:28px;overflow:hidden;border:1px solid #fff;
+    box-shadow:0 8px 0 var(--edge),0 40px 70px -24px rgba(51,65,85,.45);
+    height:calc(100% - 8px);
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;scroll-behavior:auto!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo" aria-hidden="true">S</div>
+    <div class="title"><b>Shotin</b><span>বাংলা এআই বন্ধু</span></div>
+    <div class="tools">
+      <button id="imgToggle" aria-pressed="true" title="ছবি চালু/বন্ধ">ছবি</button>
+      <button id="clearBtn" title="নতুন চ্যাট">নতুন</button>
+    </div>
+  </header>
+  <main id="chat" aria-live="polite"></main>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="বাংলায় লিখুন…" aria-label="বার্তা"></textarea>
+    <button id="send" type="submit">পাঠান</button>
+  </form>
+</div>
+
+<script>
+const TEXT_URL = "https://text.pollinations.ai/openai";
+const TEXT_FALLBACK = "https://text.pollinations.ai/";
+// Anonymous-friendly image endpoint (works without a key):
+const IMAGE_URL = "https://image.pollinations.ai/prompt/";
+// Backup endpoint, used only if the first one fails:
+const IMAGE_URL_FALLBACK = "https://gen.pollinations.ai/image/";
+
+const SYSTEM = `তোমার নাম Shotin। তুমি একজন বন্ধুসুলভ, বুদ্ধিমান বাংলা এআই সহকারী।
+সবসময় স্বাভাবিক ও সহজ বাংলায় উত্তর দাও। উত্তর সংক্ষিপ্ত ও পরিষ্কার রাখো।
+অভিবাদনে নিরপেক্ষ শব্দ (যেমন “হ্যালো”, “কেমন আছেন?”) ব্যবহার করো; নমস্কার বা অন্য কোনো নির্দিষ্ট সম্প্রদায়ের অভিবাদন নিজে থেকে ব্যবহার করবে না।
+যখন একটি ছবি উত্তরটিকে আরও সুন্দর বা বোধগম্য করবে, অথবা ব্যবহারকারী ছবি আঁকতে বা দেখাতে বলবে, তখন উত্তরের একদম শেষে নতুন লাইনে শুধু এই ফরম্যাটে একটি ছবির বর্ণনা দাও:
+[IMAGE: vivid english description of the scene, art style, lighting]
+ছবির বর্ণনা অবশ্যই ইংরেজিতে হবে। সাধারণ অভিবাদন বা ছোট উত্তরে ছবি দিও না। একটি উত্তরে সর্বোচ্চ একটি ছবি।`;
+
+const SUGGESTIONS = [
+  "একটি সুন্দর নদীর ধারে সূর্যাস্তের ছবি আঁকো",
+  "একটি ছোট রূপকথার গল্প শোনাও",
+  "পাইথন শেখার সহজ পথ কী?",
+  "সুন্দরবন সম্পর্কে বলো"
+];
+
+const $ = s => document.querySelector(s);
+const chat = $("#chat"), form = $("#form"), input = $("#input"), sendBtn = $("#send");
+let history = [];
+let imagesOn = true;
+let busy = false;
+
+const scrollDown = () => { chat.scrollTop = chat.scrollHeight; };
+const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+
+function addMsg(role, text) {
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + role;
+  const b = document.createElement("div");
+  b.className = "bubble";
+  b.innerHTML = fmt(text);
+  wrap.appendChild(b);
+  chat.appendChild(wrap);
+  scrollDown();
+  return wrap;
+}
+
+// Build the two candidate image URLs (primary + fallback) for a prompt.
+function imageSources(prompt) {
+  const seed = Math.floor(Math.random() * 1e6);
+
+  const q1 = new URLSearchParams({
+    width: 768,
+    height: 512,
+    model: "flux",
+    seed: String(seed)
+  });
+  const primary = IMAGE_URL + encodeURIComponent(prompt) + "?" + q1;
+
+  const q2 = new URLSearchParams({
+    width: 768,
+    height: 512,
+    model: "flux",
+    nologo: "true",
+    seed: String(seed)
+  });
+  const fallback = IMAGE_URL_FALLBACK + encodeURIComponent(prompt) + "?" + q2;
+
+  return [primary, fallback];
+}
+
+function addImage(wrap, prompt) {
+  const box = document.createElement("div");
+  box.className = "imgbox loading";
+  box.textContent = "";
+
+  const sources = imageSources(prompt);
+  let attempt = 0;
+
+  const showRetry = () => {
+    box.classList.remove("loading");
+    box.innerHTML = "";
+    const r = document.createElement("button");
+    r.className = "retry";
+    r.textContent = "ছবি আসেনি — আবার চেষ্টা করুন";
+    r.onclick = () => { box.remove(); addImage(wrap, prompt); };
+    box.appendChild(r);
+  };
+
+  const tryNext = () => {
+    if (attempt >= sources.length) { showRetry(); return; }
+    const src = sources[attempt++];
+    const im = new Image();
+    im.alt = prompt;
+
+    im.onload = () => {
+      if (!im.naturalWidth) { tryNext(); return; }   // some failures fire onload with 0 size
+      box.classList.remove("loading");
+      box.innerHTML = "";
+      im.onclick = () => window.open(src, "_blank", "noopener");
+      box.appendChild(im);
+      scrollDown();
+    };
+    im.onerror = tryNext;
+
+    im.src = src;
+  };
+
+  wrap.appendChild(box);
+  scrollDown();
+  tryNext();
+}
+
+function typing() {
+  const wrap = document.createElement("div");
+  wrap.className = "msg bot";
+  wrap.innerHTML = '<div class="bubble dots" aria-label="Shotin লিখছে"><i></i><i></i><i></i></div>';
+  chat.appendChild(wrap);
+  scrollDown();
+  return wrap;
+}
+
+async function askText() {
+  const messages = [{ role: "system", content: SYSTEM }, ...history.slice(-12)];
+  const headers = { "Content-Type": "application/json" };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
+  try {
+    try {
+      const r = await fetch(TEXT_URL, { method: "POST", headers, signal: ctrl.signal,
+        body: JSON.stringify({ model: "openai", messages, seed: Math.floor(Math.random() * 1e6) }) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      const t = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+      if (t) return t;
+      throw new Error("empty");
+    } catch (e) {
+      if (ctrl.signal.aborted) throw e;
+      const r = await fetch(TEXT_FALLBACK, { method: "POST", headers, signal: ctrl.signal,
+        body: JSON.stringify({ model: "openai", messages }) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.text();
+    }
+  } finally { clearTimeout(timer); }
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || busy) return;
+  busy = true; sendBtn.disabled = true;
+  document.querySelectorAll(".chips").forEach(c => c.remove());
+  addMsg("user", text);
+  history.push({ role: "user", content: text });
+  input.value = ""; input.style.height = "auto";
+  const dots = typing();
+  try {
+    const raw = await askText();
+    dots.remove();
+    const m = raw.match(/\[IMAGE:\s*([^\]]+)\]/i);
+    const clean = raw.replace(/\[IMAGE:[^\]]*\]/gi, "").trim();
+    history.push({ role: "assistant", content: raw });
+    const wrap = addMsg("bot", clean || "এই নিন:");
+    if (m && imagesOn) addImage(wrap, m[1].trim());
+  } catch (e) {
+    dots.remove();
+    history.pop();
+    const wrap = addMsg("bot", "দুঃখিত, উত্তর আনতে পারিনি (" + (e.name === "AbortError" ? "সময় শেষ" : e.message) + "). ইন্টারনেট দেখে আবার চেষ্টা করুন।");
+    const retry = document.createElement("div");
+    retry.className = "chips";
+    const b = document.createElement("button");
+    b.textContent = "আবার পাঠান";
+    b.onclick = () => { wrap.remove(); send(text); };
+    retry.appendChild(b);
+    wrap.appendChild(retry);
+  } finally {
+    busy = false; sendBtn.disabled = false; input.focus();
+  }
+}
+
+function welcome() {
+  const w = addMsg("bot", "হ্যালো, আমি Shotin। যেকোনো বিষয়ে বাংলায় কথা বলতে পারি, আর চাইলে ছবিও এঁকে দেখাতে পারি। কী নিয়ে কথা বলবেন?");
+  const c = document.createElement("div");
+  c.className = "chips";
+  SUGGESTIONS.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s;
+    b.onclick = () => send(s);
+    c.appendChild(b);
+  });
+  w.appendChild(c);
+}
+
+form.addEventListener("submit", e => { e.preventDefault(); send(input.value); });
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); }
+});
+input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
+
+$("#imgToggle").onclick = e => {
+  imagesOn = !imagesOn;
+  e.currentTarget.setAttribute("aria-pressed", imagesOn);
+};
+$("#clearBtn").onclick = () => { history = []; chat.innerHTML = ""; welcome(); };
+
+welcome();
+</script>
+</body>
+</html>

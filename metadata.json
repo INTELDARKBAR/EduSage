@@ -1,0 +1,6 @@
+{
+  "name": "EduSage",
+  "description": "An intelligent AI virtual teacher and interactive university classroom with a progressive digital blackboard, voice dialogue, adaptive examinations, and exportable academic notes.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,162 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", "Hind Siliguri", "Noto Sans Bengali", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Hind Siliguri", ui-monospace, Menlo, monospace;
+}
+
+:root {
+  --canvas: #f7f8fa;
+  --surface: #ffffff;
+  --surface-muted: #eff2f6;
+  --ink: #111827;
+  --ink-muted: #526071;
+  --line: #e2e6ed;
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: #ecfdf5;
+  --board-bg: #122126;
+  --board-surface: #182b32;
+  --board-border: #2b444d;
+  --board-chalk: #f3f6f4;
+  --board-chalk-muted: #b3c7cc;
+  --board-gold: #f0c969;
+  --board-sky: #7dd3fc;
+  --board-rose: #fda4af;
+  --board-mint: #6ee7b7;
+  color-scheme: light;
+}
+
+.dark {
+  --canvas: #0c1218;
+  --surface: #131c24;
+  --surface-muted: #1b2732;
+  --ink: #eef2f6;
+  --ink-muted: #9aaaba;
+  --line: #233240;
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-soft: #0f2e2c;
+  --board-bg: #0f1d21;
+  --board-surface: #15272d;
+  --board-border: #264048;
+  --board-chalk: #f4f7f5;
+  --board-chalk-muted: #a6bec4;
+  --board-gold: #f5d279;
+  --board-sky: #7dd3fc;
+  --board-rose: #fda4af;
+  --board-mint: #6ee7b7;
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.balance-text {
+  text-wrap: balance;
+}
+
+/* Digital chalkboard subtle grain without flashy neon */
+.chalkboard-surface {
+  background-color: var(--board-bg);
+  background-image:
+    radial-gradient(ellipse at 20% 10%, rgba(255, 255, 255, 0.035), transparent 55%),
+    radial-gradient(ellipse at 85% 90%, rgba(45, 212, 191, 0.035), transparent 50%),
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  color: var(--board-chalk);
+}
+
+.chalkboard-surface .katex {
+  color: var(--board-chalk);
+  font-size: 1.12em;
+}
+
+.chalkboard-surface .katex-display {
+  margin: 0.45rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+/* Progressive chalk reveal animation (compositor-only) */
+@keyframes chalkReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chalk-item-enter {
+  animation: chalkReveal 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes subtleWave {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.voice-bar {
+  transform-origin: center;
+  animation: subtleWave 880ms ease-in-out infinite;
+}
+
+/* Print stylesheet for academic notes */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-document {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+  .print-page-break {
+    page-break-before: always;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chalk-item-enter,
+  .voice-bar {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
