@@ -11,21 +11,27 @@ import {
   verifyCaptchaAnswer,
   verifyCaptchaPassToken,
   type CaptchaMode,
-} from './server/captcha';
+} from './server/captcha.ts';
 
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
-const geminiClient = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
+let cachedGeminiClient: GoogleGenAI | null = null;
+function getGeminiClient(): GoogleGenAI {
+  if (!cachedGeminiClient) {
+    cachedGeminiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedGeminiClient;
+}
 
 const captchaLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -149,7 +155,7 @@ async function startServer() {
     }
 
     try {
-      const response = await geminiClient.models.generateContent({
+      const response = await getGeminiClient().models.generateContent({
         model: 'gemini-4-carbon',
         contents: prompt.trim(),
         config: {

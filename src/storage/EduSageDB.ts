@@ -1,10 +1,11 @@
-import type {
-  ExamAttempt,
-  FlashcardItem,
-  LessonRecord,
-  StudentProfile,
-  StudyNoteDocument,
-  StudyTask,
+import {
+  normalizeLanguageCode,
+  type ExamAttempt,
+  type FlashcardItem,
+  type LessonRecord,
+  type StudentProfile,
+  type StudyNoteDocument,
+  type StudyTask,
 } from '../types/edusage';
 import { buildInstantBetaBlockerStarterLesson, buildInstantNewtonStarterLesson } from '../ai/TeachingEngine';
 import { createBoardActions } from '../ai/BoardCommandEngine';
@@ -30,19 +31,32 @@ export const DEFAULT_PROFILE: StudentProfile = {
   theme: 'light',
 };
 
-export function loadProfile(): StudentProfile {
+function getProfileKey(learnerId?: string): string {
+  return learnerId ? `${PROFILE_KEY}_${learnerId}` : PROFILE_KEY;
+}
+
+export function loadProfile(learnerId?: string): StudentProfile {
   try {
-    const raw = localStorage.getItem(PROFILE_KEY);
+    const raw = localStorage.getItem(getProfileKey(learnerId));
     if (!raw) return DEFAULT_PROFILE;
-    return { ...DEFAULT_PROFILE, ...(JSON.parse(raw) as Partial<StudentProfile>) };
+    const parsed = JSON.parse(raw) as Partial<StudentProfile>;
+    return {
+      ...DEFAULT_PROFILE,
+      ...parsed,
+      preferredLanguage: normalizeLanguageCode(parsed.preferredLanguage),
+    };
   } catch {
     return DEFAULT_PROFILE;
   }
 }
 
-export function saveProfile(profile: StudentProfile) {
+export function saveProfile(profile: StudentProfile, learnerId?: string) {
   try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    const normalized: StudentProfile = {
+      ...profile,
+      preferredLanguage: normalizeLanguageCode(profile.preferredLanguage),
+    };
+    localStorage.setItem(getProfileKey(learnerId), JSON.stringify(normalized));
   } catch {
     // Ignore storage quota errors
   }
@@ -119,7 +133,7 @@ export const eduSageDB = {
   deleteTask: (id: string) => deleteItem('tasks', id),
 };
 
-export function createSeedData(): {
+export function createSeedData(ownerId?: string): {
   lessons: LessonRecord[];
   notes: StudyNoteDocument[];
   flashcards: FlashcardItem[];
@@ -279,5 +293,10 @@ export function createSeedData(): {
     { id: 'task-3', title: 'Take a 5-question practice exam on cellular respiration', subjectId: 'biology', dueDate: 'This week', completed: true },
   ];
 
-  return { lessons: [newtonLesson, betaLesson], notes: [sampleNote], flashcards, tasks };
+  return {
+    lessons: [newtonLesson, betaLesson].map((l) => (ownerId ? { ...l, ownerId } : l)),
+    notes: [sampleNote].map((n) => (ownerId ? { ...n, ownerId } : n)),
+    flashcards: flashcards.map((c) => (ownerId ? { ...c, ownerId } : c)),
+    tasks: tasks.map((t) => (ownerId ? { ...t, ownerId } : t)),
+  };
 }

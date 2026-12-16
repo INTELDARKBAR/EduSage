@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import {
+  normalizeLanguageCode,
   type AcademicSubjectId,
   type ExamAttempt,
   type FlashcardItem,
@@ -11,11 +12,24 @@ import {
   type TeachingModeId,
 } from './types/edusage';
 import { createSeedData, eduSageDB, loadProfile, saveProfile } from './storage/EduSageDB';
+import {
+  clearLastLessonCookie,
+  createNewLearnerCookie,
+  filterLessonsForLearner,
+  filterRecordsForLearner,
+  getKnownLearnerProfiles,
+  getLastLessonCookie,
+  getOrCreateLearnerId,
+  setLastLessonCookie,
+  switchToLearnerId,
+  type LearnerCookieProfile,
+} from './storage/LearnerCookie';
 import { createBoardActions } from './ai/BoardCommandEngine';
 import {
   buildInstantBetaBlockerStarterLesson,
   buildInstantNewtonStarterLesson,
 } from './ai/TeachingEngine';
+import { isNewtonMotionTopic } from './ai/ResponseParser';
 import { aiClient } from './ai/AIClient';
 import { CaptchaGate } from './components/Common/CaptchaGate';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
@@ -40,7 +54,8 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('autostart') === '1' ? 'classroom' : 'dashboard';
   });
-  const [profile, setProfile] = useState<StudentProfile>(() => loadProfile());
+  const [learnerId, setLearnerId] = useState<string>(() => getOrCreateLearnerId());
+  const [profile, setProfile] = useState<StudentProfile>(() => loadProfile(learnerId));
   const [lessons, setLessons] = useState<LessonRecord[]>([]);
   const [notes, setNotes] = useState<StudyNoteDocument[]>([]);
   const [exams, setExams] = useState<ExamAttempt[]>([]);
@@ -49,6 +64,8 @@ export default function App() {
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [captchaPass, setCaptchaPass] = useState<string | null>(null);
+  const [knownLearners, setKnownLearners] = useState<LearnerCookieProfile[]>(() => getKnownLearnerProfiles());
+  const [lastLessonCookieId, setLastLessonCookieId] = useState<string | null>(() => getLastLessonCookie());
 
   // Sync Tailwind dark class on <html>
   useEffect(() => {
@@ -74,13 +91,25 @@ export default function App() {
 
       if (!mounted) return;
 
-      if (dbLessons.length === 0) {
-        const seed = createSeedData();
+      const isCompletelyEmpty =
+        dbLessons.length === 0 &&
+        dbNotes.length === 0 &&
+        dbExams.length === 0 &&
+        dbCards.length === 0 &&
+        dbTasks.length === 0;
+
+      if (isCompletelyEmpty) {
+        const seed = createSeedData(learnerId);
         setLessons(seed.lessons);
         setNotes(seed.notes);
         setFlashcards(seed.flashcards);
         setTasks(seed.tasks);
-        setActiveLessonId(seed.lessons[0]?.id ?? null);
+        const firstId = seed.lessons[0]?.id ?? null;
+        setActiveLessonId(firstId);
+        if (firstId) {
+          setLastLessonCookie(firstId);
+          setLastLessonCookieId(firstId);
+        }
         setActiveNoteId(seed.notes[0]?.id ?? null);
         await Promise.all([
           ...seed.lessons.map((l) => eduSageDB.saveLesson(l)),
@@ -89,13 +118,30 @@ export default function App() {
           ...seed.tasks.map((t) => eduSageDB.saveTask(t)),
         ]);
       } else {
-        setLessons(dbLessons);
-        setNotes(dbNotes);
+        // Never claim untagged/other users' records for the active cookie owner;
+        // normalize legacy language codes to English (en-US) or Bengali (bn-BD).
+        const normalizedLessons = dbLessons.map((l) => ({
+          ...l,
+          language: normalizeLanguageCode(l.language),
+        }));
+        const normalizedNotes = dbNotes.map((n) => ({
+          ...n,
+          language: normalizeLanguageCode(n.language),
+        }));
+        const scopedLessons = filterLessonsForLearner(normalizedLessons, learnerId, lastLessonCookieId);
+        const scopedNotes = filterRecordsForLearner(normalizedNotes, learnerId);
+        setLessons(normalizedLessons);
+        setNotes(normalizedNotes);
         setExams(dbExams);
         setFlashcards(dbCards);
         setTasks(dbTasks);
-        setActiveLessonId(dbLessons[0]?.id ?? null);
-        setActiveNoteId(dbNotes[0]?.id ?? null);
+        const initialLessonId = scopedLessons[0]?.id ?? null;
+        setActiveLessonId(initialLessonId);
+        if (!initialLessonId && lastLessonCookieId) {
+          clearLastLessonCookie();
+          setLastLessonCookieId(null);
+        }
+        setActiveNoteId(scopedNotes[0]?.id ?? null);
       }
     }
     void hydrate();
@@ -106,69 +152,116 @@ export default function App() {
 
   const updateProfile = (patch: Partial<StudentProfile>) => {
     setProfile((prev) => {
-      const next = { ...prev, ...patch };
-      saveProfile(next);
+      const next: StudentProfile = {
+        ...prev,
+        ...patch,
+        preferredLanguage: normalizeLanguageCode(patch.preferredLanguage ?? prev.preferredLanguage),
+      };
+      saveProfile(next, learnerId);
       return next;
     });
   };
 
   const saveLesson = (lesson: LessonRecord) => {
+    const ownedLesson: LessonRecord = {
+      ...lesson,
+      language: normalizeLanguageCode(lesson.language),
+      ownerId: lesson.ownerId ?? learnerId,
+    };
     setLessons((prev) => {
-      const exists = prev.some((l) => l.id === lesson.id);
-      return exists ? prev.map((l) => (l.id === lesson.id ? lesson : l)) : [lesson, ...prev];
+      const exists = prev.some((l) => l.id === ownedLesson.id);
+      return exists ? prev.map((l) => (l.id === ownedLesson.id ? ownedLesson : l)) : [ownedLesson, ...prev];
     });
-    setActiveLessonId(lesson.id);
-    void eduSageDB.saveLesson(lesson);
+    setActiveLessonId(ownedLesson.id);
+    setLastLessonCookie(ownedLesson.id);
+    setLastLessonCookieId(ownedLesson.id);
+    void eduSageDB.saveLesson(ownedLesson);
+  };
+
+  const handleSwitchLearner = (nextId: string) => {
+    const activeId = switchToLearnerId(nextId);
+    setLearnerId(activeId);
+    setKnownLearners(getKnownLearnerProfiles());
+    setProfile(loadProfile(activeId));
+    const nextScopedLessons = filterLessonsForLearner(lessons, activeId, null);
+    const nextScopedNotes = filterRecordsForLearner(notes, activeId);
+    const firstLessonId = nextScopedLessons[0]?.id ?? null;
+    setActiveLessonId(firstLessonId);
+    setActiveNoteId(nextScopedNotes[0]?.id ?? null);
+    setLastLessonCookieId(firstLessonId);
+    if (firstLessonId) {
+      setLastLessonCookie(firstLessonId);
+    } else {
+      clearLastLessonCookie();
+    }
+  };
+
+  const handleCreateNewLearner = () => {
+    const nextId = createNewLearnerCookie();
+    setLearnerId(nextId);
+    setKnownLearners(getKnownLearnerProfiles());
+    setProfile({ ...loadProfile(nextId), theme: profile.theme });
+    setActiveLessonId(null);
+    setActiveNoteId(null);
+    setLastLessonCookieId(null);
   };
 
   const saveNote = (note: StudyNoteDocument) => {
+    const ownedNote: StudyNoteDocument = {
+      ...note,
+      language: normalizeLanguageCode(note.language),
+      ownerId: note.ownerId ?? learnerId,
+    };
     setNotes((prev) => {
-      const exists = prev.some((n) => n.id === note.id);
-      return exists ? prev.map((n) => (n.id === note.id ? note : n)) : [note, ...prev];
+      const exists = prev.some((n) => n.id === ownedNote.id);
+      return exists ? prev.map((n) => (n.id === ownedNote.id ? ownedNote : n)) : [ownedNote, ...prev];
     });
-    setActiveNoteId(note.id);
-    void eduSageDB.saveNote(note);
+    setActiveNoteId(ownedNote.id);
+    void eduSageDB.saveNote(ownedNote);
   };
 
   const deleteNote = (noteId: string) => {
-    setNotes((prev) => prev.filter((n) => n.id !== noteId));
+    setNotes((prev) => prev.filter((n) => !(n.id === noteId && n.ownerId === learnerId)));
     if (activeNoteId === noteId) setActiveNoteId(null);
     void eduSageDB.deleteNote(noteId);
   };
 
   const saveAttempt = (attempt: ExamAttempt) => {
-    setExams((prev) => [...prev, attempt]);
-    void eduSageDB.saveExam(attempt);
+    const ownedAttempt: ExamAttempt = { ...attempt, ownerId: attempt.ownerId ?? learnerId };
+    setExams((prev) => [...prev, ownedAttempt]);
+    void eduSageDB.saveExam(ownedAttempt);
   };
 
   const saveTask = (task: StudyTask) => {
+    const ownedTask: StudyTask = { ...task, ownerId: task.ownerId ?? learnerId };
     setTasks((prev) => {
-      const exists = prev.some((t) => t.id === task.id);
-      return exists ? prev.map((t) => (t.id === task.id ? task : t)) : [task, ...prev];
+      const exists = prev.some((t) => t.id === ownedTask.id);
+      return exists ? prev.map((t) => (t.id === ownedTask.id ? ownedTask : t)) : [ownedTask, ...prev];
     });
-    void eduSageDB.saveTask(task);
+    void eduSageDB.saveTask(ownedTask);
   };
 
   const deleteTask = (id: string) => {
-    setTasks((prev) => prev.filter((t) => t.id !== id));
+    setTasks((prev) => prev.filter((t) => !(t.id === id && t.ownerId === learnerId)));
     void eduSageDB.deleteTask(id);
   };
 
   const saveFlashcard = (card: FlashcardItem) => {
+    const ownedCard: FlashcardItem = { ...card, ownerId: card.ownerId ?? learnerId };
     setFlashcards((prev) => {
-      const exists = prev.some((c) => c.id === card.id);
-      return exists ? prev.map((c) => (c.id === card.id ? card : c)) : [card, ...prev];
+      const exists = prev.some((c) => c.id === ownedCard.id);
+      return exists ? prev.map((c) => (c.id === ownedCard.id ? ownedCard : c)) : [ownedCard, ...prev];
     });
-    void eduSageDB.saveFlashcard(card);
+    void eduSageDB.saveFlashcard(ownedCard);
   };
 
   const deleteFlashcard = (id: string) => {
-    setFlashcards((prev) => prev.filter((c) => c.id !== id));
+    setFlashcards((prev) => prev.filter((c) => !(c.id === id && c.ownerId === learnerId)));
     void eduSageDB.deleteFlashcard(id);
   };
 
   const handleStartLesson = (subjectId: AcademicSubjectId, topic: string, mode: TeachingModeId) => {
-    const isNewton = topic.toLowerCase().includes('newton');
+    const isNewton = isNewtonMotionTopic(topic);
     const isBeta = topic.toLowerCase().includes('beta blocker');
     const instantStarter = isNewton
       ? buildInstantNewtonStarterLesson()
@@ -182,7 +275,7 @@ export default function App() {
       topic,
       title: instantStarter?.lessonTitle ?? topic,
       mode,
-      language: profile.preferredLanguage,
+      language: normalizeLanguageCode(profile.preferredLanguage),
       startedAt: Date.now(),
       updatedAt: Date.now(),
       completed: false,
@@ -206,13 +299,19 @@ export default function App() {
       misconceptions: [],
       difficultConcepts: [],
       completedSections: instantStarter?.sectionTitle ? [instantStarter.sectionTitle] : [],
+      ownerId: learnerId,
     };
     saveLesson(newLesson);
     setTab('classroom');
   };
 
-  const activeLesson = lessons.find((l) => l.id === activeLessonId) ?? lessons[0] ?? null;
-  const activeNote = notes.find((n) => n.id === activeNoteId) ?? notes[0] ?? null;
+  const learnerLessons = filterLessonsForLearner(lessons, learnerId, lastLessonCookieId);
+  const learnerNotes = filterRecordsForLearner(notes, learnerId);
+  const learnerExams = filterRecordsForLearner(exams, learnerId);
+  const learnerFlashcards = filterRecordsForLearner(flashcards, learnerId);
+  const learnerTasks = filterRecordsForLearner(tasks, learnerId);
+  const activeLesson = learnerLessons.find((l) => l.id === activeLessonId) ?? learnerLessons[0] ?? null;
+  const activeNote = learnerNotes.find((n) => n.id === activeNoteId) ?? learnerNotes[0] ?? null;
 
   if (!captchaPass) {
     return (
@@ -301,18 +400,25 @@ export default function App() {
           {tab === 'dashboard' && (
             <DashboardView
               profile={profile}
-              lessons={lessons}
-              notes={notes}
-              exams={exams}
-              tasks={tasks}
+              lessons={learnerLessons}
+              notes={learnerNotes}
+              exams={learnerExams}
+              tasks={learnerTasks}
+              learnerId={learnerId}
+              knownLearners={knownLearners}
+              lastLessonId={lastLessonCookieId}
+              onSwitchLearner={handleSwitchLearner}
+              onCreateNewLearner={handleCreateNewLearner}
               onUpdateProfile={updateProfile}
               onStartLesson={handleStartLesson}
               onResumeLesson={(l) => {
                 setActiveLessonId(l.id);
+                setLastLessonCookie(l.id);
+                setLastLessonCookieId(l.id);
                 setTab('classroom');
               }}
               onToggleBookmark={(id) => {
-                const target = lessons.find((l) => l.id === id);
+                const target = learnerLessons.find((l) => l.id === id);
                 if (target) saveLesson({ ...target, bookmarked: !target.bookmarked });
               }}
               onOpenNote={(n) => {
@@ -320,7 +426,7 @@ export default function App() {
                 setTab('notes');
               }}
               onToggleTask={(id) => {
-                const target = tasks.find((t) => t.id === id);
+                const target = learnerTasks.find((t) => t.id === id);
                 if (target) saveTask({ ...target, completed: !target.completed });
               }}
               onNavigateTab={(next) => setTab(next)}
@@ -342,13 +448,13 @@ export default function App() {
           )}
 
           {tab === 'exam' && (
-            <ExamView profile={profile} attempts={exams} onSaveAttempt={saveAttempt} />
+            <ExamView profile={profile} attempts={learnerExams} onSaveAttempt={saveAttempt} />
           )}
 
           {tab === 'notes' && (
             <NotesWorkspace
-              lessons={lessons}
-              notes={notes}
+              lessons={learnerLessons}
+              notes={learnerNotes}
               activeNote={activeNote}
               sourceLesson={activeLesson}
               onSelectNote={(n) => setActiveNoteId(n.id)}
@@ -359,8 +465,8 @@ export default function App() {
 
           {tab === 'planner' && (
             <PlannerView
-              tasks={tasks}
-              flashcards={flashcards}
+              tasks={learnerTasks}
+              flashcards={learnerFlashcards}
               onSaveTask={saveTask}
               onDeleteTask={deleteTask}
               onSaveFlashcard={saveFlashcard}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Bookmark, Check, Search, Settings2 } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, Cookie, Search, Settings2, UserPlus } from 'lucide-react';
 import {
   LANGUAGE_OPTIONS,
   SUBJECTS,
@@ -12,6 +12,7 @@ import {
   type StudyTask,
   type TeachingModeId,
 } from '../../types/edusage';
+import { getShortLearnerBadge, type LearnerCookieProfile } from '../../storage/LearnerCookie';
 
 interface DashboardViewProps {
   profile: StudentProfile;
@@ -19,6 +20,11 @@ interface DashboardViewProps {
   notes: StudyNoteDocument[];
   exams: ExamAttempt[];
   tasks: StudyTask[];
+  learnerId: string;
+  knownLearners: LearnerCookieProfile[];
+  lastLessonId?: string | null;
+  onSwitchLearner: (learnerId: string) => void;
+  onCreateNewLearner: () => void;
   onUpdateProfile: (patch: Partial<StudentProfile>) => void;
   onStartLesson: (subjectId: AcademicSubjectId, topic: string, mode: TeachingModeId) => void;
   onResumeLesson: (lesson: LessonRecord) => void;
@@ -36,6 +42,11 @@ export function DashboardView({
   notes,
   exams,
   tasks,
+  learnerId,
+  knownLearners,
+  lastLessonId,
+  onSwitchLearner,
+  onCreateNewLearner,
   onUpdateProfile,
   onStartLesson,
   onResumeLesson,
@@ -57,9 +68,15 @@ export function DashboardView({
   const recentLessons = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...lessons]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .sort((a, b) => {
+        if (lastLessonId) {
+          if (a.id === lastLessonId && b.id !== lastLessonId) return -1;
+          if (b.id === lastLessonId && a.id !== lastLessonId) return 1;
+        }
+        return b.updatedAt - a.updatedAt;
+      })
       .filter((l) => !q || l.title.toLowerCase().includes(q) || l.topic.toLowerCase().includes(q));
-  }, [lessons, searchQuery]);
+  }, [lessons, searchQuery, lastLessonId]);
 
   const weakTopics = useMemo(() => {
     const set = new Set<string>();
@@ -296,9 +313,43 @@ export function DashboardView({
       <section className="grid gap-6 lg:grid-cols-[1.4fr_0.9fr]">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-100">
-              Continue Learning
-            </h2>
+            <div>
+              <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-100">
+                Continue Learning
+              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span
+                  data-testid="learner-cookie-badge"
+                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+                >
+                  <Cookie className="h-3 w-3 text-teal-600 dark:text-teal-400" />
+                  History saved for {getShortLearnerBadge(learnerId)}
+                </span>
+                {knownLearners.length > 1 && (
+                  <select
+                    aria-label="Switch saved learner cookie"
+                    value={learnerId}
+                    onChange={(e) => onSwitchLearner(e.target.value)}
+                    className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    {knownLearners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={onCreateNewLearner}
+                  className="inline-flex items-center gap-1 font-medium text-teal-700 hover:underline dark:text-teal-400"
+                  title="Start a separate browser cookie history for a different person"
+                >
+                  <UserPlus className="h-3 w-3" />
+                  New Person
+                </button>
+              </div>
+            </div>
             <label className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -314,15 +365,19 @@ export function DashboardView({
 
           <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-[#131c24]">
             {recentLessons.length === 0 ? (
-              <p className="p-6 text-sm text-slate-500">No matching lessons yet. Start one above.</p>
+              <p className="p-6 text-sm text-slate-500">
+                No personal history for cookie profile {getShortLearnerBadge(learnerId)} yet. Start a lesson above and it will be remembered for you.
+              </p>
             ) : (
               recentLessons.map((l) => {
                 const sub = SUBJECTS.find((s) => s.id === l.subjectId);
+                const isLastVisited = Boolean(lastLessonId && l.id === lastLessonId);
                 return (
                   <div key={l.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
                     <div className="min-w-0 flex-1">
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {sub?.name} · {l.mode} · {l.completed ? 'Completed' : `${l.progressPercent}%`}
+                        {isLastVisited ? ' · Last opened' : ''}
                       </div>
                       <button
                         type="button"

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FileDown,
   Printer,
@@ -16,7 +16,7 @@ import {
   type NoteStyleId,
   type StudyNoteDocument,
 } from '../../types/edusage';
-import { generateStudyNotesFromLesson } from '../../ai/NoteGenerator';
+import { generateStudyNotesFromLesson, repairRawJsonNoteIfNeeded } from '../../ai/NoteGenerator';
 import { downloadPDFNote } from '../../notes/PDFExporter';
 import { downloadDOCXNote } from '../../notes/DOCXExporter';
 import { downloadHTMLNote } from '../../notes/HTMLExporter';
@@ -60,6 +60,16 @@ export function NotesWorkspace({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const currentNote = activeNote ?? notes[0] ?? null;
+
+  // Auto-repair any previously saved note whose body accidentally captured raw JSON text
+  useEffect(() => {
+    if (!currentNote) return;
+    const repaired = repairRawJsonNoteIfNeeded(currentNote);
+    if (repaired) {
+      onSaveNote(repaired);
+      onSelectNote(repaired);
+    }
+  }, [currentNote?.id]);
 
   const handleGenerate = async () => {
     const lesson = lessons.find((l) => l.id === selectedLessonId) ?? sourceLesson ?? lessons[0];

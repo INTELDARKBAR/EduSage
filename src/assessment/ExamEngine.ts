@@ -23,6 +23,7 @@ export async function generateExamQuestions(params: {
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
+    maxTokens: 6000,
     signal: params.signal,
   });
 

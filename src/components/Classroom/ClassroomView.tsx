@@ -19,11 +19,13 @@ import {
   VolumeX,
   Repeat,
   PauseCircle,
+  ListChecks,
 } from 'lucide-react';
 import {
   LANGUAGE_OPTIONS,
   SUBJECTS,
   TEACHING_MODES,
+  normalizeLanguageCode,
   type AcademicSubjectId,
   type ClassroomState,
   type LanguageCode,
@@ -41,6 +43,7 @@ import {
   evaluateLoopContinuation,
 } from '../../ai/TeachingEngine';
 import { createBoardActions, getActionDelayMs } from '../../ai/BoardCommandEngine';
+import { isNewtonMotionTopic } from '../../ai/ResponseParser';
 import { computeMasteryStats } from '../../ai/ContextManager';
 import { voiceController } from '../../voice/VoiceController';
 
@@ -71,6 +74,9 @@ export function ClassroomView({
   const [classroomState, setClassroomState] = useState<ClassroomState>('idle');
   const [spokenText, setSpokenText] = useState('');
   const [pendingQuestion, setPendingQuestion] = useState<string | undefined>(undefined);
+  const [pendingQuestionOptions, setPendingQuestionOptions] = useState<string[]>([]);
+  const [pendingQuestionCorrect, setPendingQuestionCorrect] = useState<string | undefined>(undefined);
+  const [selectedMcqOption, setSelectedMcqOption] = useState<string | null>(null);
   const [studentInput, setStudentInput] = useState('');
   const [interimSpeech, setInterimSpeech] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -147,6 +153,9 @@ export function ClassroomView({
       setVisibleCount(0);
       setSpokenText('');
       setPendingQuestion(undefined);
+      setPendingQuestionOptions([]);
+      setPendingQuestionCorrect(undefined);
+      setSelectedMcqOption(null);
       return;
     }
 
@@ -156,6 +165,28 @@ export function ClassroomView({
     setVisibleCount(lesson.boardActions.length);
     setErrorMsg(null);
     setLastEval(null);
+    setSelectedMcqOption(null);
+    // Hydrate starter check-in MCQ for seeded Newton/Beta-Blocker lessons so students can answer immediately
+    if (isNewtonMotionTopic(lesson.title) && lesson.transcript.length <= 2) {
+      const s = buildInstantNewtonStarterLesson();
+      setPendingQuestion(s.questionForStudent);
+      setPendingQuestionOptions(s.questionOptions ?? []);
+      setPendingQuestionCorrect(s.questionCorrectOption);
+    } else if (lesson.title.toLowerCase().includes('beta') && lesson.transcript.length <= 2) {
+      const s = buildInstantBetaBlockerStarterLesson();
+      setPendingQuestion(s.questionForStudent);
+      setPendingQuestionOptions(s.questionOptions ?? []);
+      setPendingQuestionCorrect(s.questionCorrectOption);
+    } else {
+      const lastEntry = lesson.transcript[lesson.transcript.length - 1];
+      if (lastEntry?.role === 'teacher' && lastEntry.tag === 'question') {
+        setPendingQuestion(lastEntry.text);
+      } else {
+        setPendingQuestion(undefined);
+      }
+      setPendingQuestionOptions([]);
+      setPendingQuestionCorrect(undefined);
+    }
     setIsQueuePaused(false);
     setLoopNotice(null);
     setNextSectionHint(undefined);
@@ -383,7 +414,11 @@ export function ClassroomView({
     };
 
     setSpokenText(turn.spokenText);
-    setPendingQuestion(autoLoopActiveRef.current && !isTopicComplete ? undefined : turn.questionForStudent);
+    const activeQ = autoLoopActiveRef.current && !isTopicComplete ? undefined : turn.questionForStudent;
+    setPendingQuestion(activeQ);
+    setPendingQuestionOptions(activeQ ? turn.questionOptions ?? [] : []);
+    setPendingQuestionCorrect(activeQ ? turn.questionCorrectOption : undefined);
+    setSelectedMcqOption(null);
     setNextSectionHint(isTopicComplete ? undefined : turn.nextSectionHint);
     if (isTopicComplete) {
       stopAutoLoop('Topic complete — all sections covered. You can now generate Study Notes or take an Exam.');
@@ -391,11 +426,17 @@ export function ClassroomView({
     setProviderLabel(
       turn.providerUsed === 'gemini-thinking'
         ? 'Deep Reasoning'
-        : turn.providerUsed === 'pollinations-fallback'
-          ? 'Pollinations (fallback)'
-          : turn.providerUsed === 'starter-lesson'
-            ? 'Ready Starter Lesson'
-            : 'Pollinations',
+        : turn.providerUsed === 'kilo-backup'
+          ? 'Kilo AI (backup)'
+          : turn.providerUsed === 'ovh-backup'
+            ? 'OVH AI (backup)'
+            : turn.providerUsed === 'backup-pool'
+              ? 'Backup AI pool'
+              : turn.providerUsed === 'pollinations-fallback'
+                ? 'Pollinations (fallback)'
+                : turn.providerUsed === 'starter-lesson'
+                  ? 'Ready Starter Lesson'
+                  : 'Pollinations',
     );
     setVisibleCount(prevCount); // Trigger progressive reveal for newly appended actions
     setIsQueuePaused(false);
@@ -440,7 +481,7 @@ export function ClassroomView({
 
   const handleStudentSend = async (
     text: string,
-    interactionType: 'question' | 'answer' | 'interruption' | 'continue' | 'auto_continue' | 'simplify' | 'example',
+    interactionType: 'question' | 'answer' | 'interruption' | 'continue' | 'auto_continue' | 'simplify' | 'example' | 'quiz',
   ) => {
     if (!lesson) return;
     const clean = text.trim();
@@ -590,6 +631,38 @@ export function ClassroomView({
     setVisibleCount(updated.boardActions.length);
   };
 
+  const handleInsertHtmlDiagram = (html: string, label: string) => {
+    if (!lesson) return;
+    const newAction = createBoardActions(
+      [{ type: 'RENDER_HTML_DIAGRAM', html, label }],
+      'Custom Diagrams',
+    );
+    const updated: LessonRecord = {
+      ...lesson,
+      updatedAt: Date.now(),
+      boardActions: [...lesson.boardActions, ...newAction],
+    };
+    onSaveLesson(updated);
+    setVisibleCount(updated.boardActions.length);
+  };
+
+  const handleUpdateActionHtml = (actionId: string, nextHtml: string) => {
+    if (!lesson) return;
+    const updated: LessonRecord = {
+      ...lesson,
+      updatedAt: Date.now(),
+      boardActions: lesson.boardActions.map((a) =>
+        a.id === actionId ? { ...a, html: nextHtml } : a,
+      ),
+    };
+    onSaveLesson(updated);
+  };
+
+  const handleRequestFixDiagram = (currentHtml: string, label?: string) => {
+    const prompt = `Please fix any scientific errors, geometry issues, arrows, or overlapping labels in the diagram "${label || 'Custom Diagram'}" and return a corrected RENDER_HTML_DIAGRAM action with clean dark-chalkboard inline SVG (no scripts, no external URLs). Current markup:\n${currentHtml.slice(0, 2200)}`;
+    void handleStudentSend(prompt, 'question');
+  };
+
   const mastery = lesson
     ? computeMasteryStats({
         questionsAsked: lesson.questionsAsked,
@@ -697,9 +770,9 @@ export function ClassroomView({
             <span className="font-medium text-slate-700 dark:text-slate-300">Language</span>
             <select
               aria-label="Lesson language"
-              value={lesson.language}
+              value={normalizeLanguageCode(lesson.language)}
               onChange={(e) => {
-                const language = e.target.value as LanguageCode;
+                const language = normalizeLanguageCode(e.target.value as LanguageCode);
                 onSaveLesson({ ...lesson, language, updatedAt: Date.now() });
                 onUpdateProfile({ preferredLanguage: language });
               }}
@@ -934,6 +1007,17 @@ export function ClassroomView({
               </button>
             </div>
 
+            <button
+              type="button"
+              disabled={classroomState === 'processing'}
+              onClick={() => void handleStudentSend('Ask me one MCQ check-in question on this lesson.', 'quiz')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-md border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-50 dark:border-sky-900/60 dark:bg-sky-950/35 dark:text-sky-200 whitespace-nowrap"
+              title="Have the professor ask a quick MCQ question to check understanding"
+            >
+              <ListChecks className="h-3.5 w-3.5 shrink-0" />
+              Quiz Me (MCQ)
+            </button>
+
             <div className="flex items-center gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
               <button
                 type="button"
@@ -973,10 +1057,11 @@ export function ClassroomView({
         </div>
 
         {/* Dominant Digital Blackboard */}
-        <div className="flex min-h-[480px] lg:h-[calc(100vh-205px)] lg:max-h-[650px] flex-col gap-3">
+        <div className="flex min-h-[520px] flex-col gap-3">
           <DigitalBlackboard
             lessonTitle={lesson.title}
             subjectName={subject.name}
+            language={lesson.language}
             actions={lesson.boardActions}
             visibleCount={visibleCount}
             isWriting={classroomState === 'writing' || visibleCount < lesson.boardActions.length}
@@ -986,6 +1071,25 @@ export function ClassroomView({
             onRevealAll={() => setVisibleCount(lesson.boardActions.length)}
             onClearBoard={handleClearBoard}
             onGenerateNotes={() => onOpenNotesForLesson(lesson)}
+            onInsertHtmlDiagram={handleInsertHtmlDiagram}
+            onUpdateActionHtml={handleUpdateActionHtml}
+            onRequestFixDiagram={handleRequestFixDiagram}
+            isTeacherThinking={classroomState === 'processing' || classroomState === 'preparing'}
+            thinkingLabel={
+              classroomState === 'preparing'
+                ? 'Teacher is preparing your lesson…'
+                : 'Teacher is thinking…'
+            }
+            onCancelThinking={() => abortRef.current?.abort()}
+            pendingQuestion={pendingQuestion}
+            pendingQuestionOptions={pendingQuestionOptions}
+            pendingQuestionCorrect={pendingQuestionCorrect}
+            selectedMcqOption={selectedMcqOption}
+            onSelectMcqOption={(option, letter) => {
+              setSelectedMcqOption(option);
+              void handleStudentSend(`My MCQ choice is (${letter}) ${option}`, 'answer');
+            }}
+            lastEval={lastEval}
           />
 
           {/* Feedback / Error Banners */}
@@ -1022,6 +1126,68 @@ export function ClassroomView({
               >
                 Dismiss
               </button>
+            </div>
+          )}
+
+          {/* Teacher's Interactive Check-In Question (optional MCQ or free text/voice reply) */}
+          {pendingQuestion && (
+            <div
+              data-testid="teacher-mcq-card"
+              className="rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-3 text-slate-900 dark:border-teal-900/60 dark:bg-teal-950/25 dark:text-slate-100"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <ListChecks className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" />
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-800 dark:text-teal-300">
+                      Professor Check-In Question
+                    </p>
+                    <p className="mt-0.5 text-sm font-medium leading-snug">{pendingQuestion}</p>
+                  </div>
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {pendingQuestionOptions.length >= 2
+                    ? 'Pick an option or reply below'
+                    : 'Reply by voice or text below'}
+                </span>
+              </div>
+
+              {pendingQuestionOptions.length >= 2 && (
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {pendingQuestionOptions.map((option, idx) => {
+                    const letter = String.fromCharCode(65 + idx);
+                    const isPicked = selectedMcqOption === option;
+                    const matchesCorrect =
+                      Boolean(pendingQuestionCorrect) &&
+                      option.trim().toLowerCase() === pendingQuestionCorrect!.trim().toLowerCase();
+                    const stateClasses = isPicked
+                      ? matchesCorrect
+                        ? 'border-emerald-500 bg-emerald-100 text-emerald-950 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-100'
+                        : 'border-amber-500 bg-amber-100 text-amber-950 dark:border-amber-500 dark:bg-amber-950/60 dark:text-amber-100'
+                      : 'border-slate-200 bg-white text-slate-800 hover:border-teal-500 hover:bg-teal-50 dark:border-slate-700 dark:bg-[#131c24] dark:text-slate-200 dark:hover:border-teal-500';
+                    return (
+                      <button
+                        key={`${letter}-${option}`}
+                        type="button"
+                        disabled={classroomState === 'processing' || classroomState === 'preparing'}
+                        onClick={() => {
+                          setSelectedMcqOption(option);
+                          void handleStudentSend(
+                            `My MCQ choice is (${letter}) ${option}`,
+                            'answer',
+                          );
+                        }}
+                        className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left text-xs leading-snug transition-colors disabled:opacity-65 ${stateClasses}`}
+                      >
+                        <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-current/25 font-mono text-[10px] font-semibold">
+                          {letter}
+                        </span>
+                        <span className="flex-1">{option}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

@@ -1,6 +1,6 @@
 /**
  * Modular browser SpeechRecognition wrapper.
- * Supports English, Bengali (bn-BD / bn-IN), and Banglish where the browser supports it.
+ * Supports English (en-US) and Bengali (bn-BD) where the browser supports it.
  * Designed behind an interface so future cloud ASR providers can plug in cleanly.
  */
 

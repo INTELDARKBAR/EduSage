@@ -89,14 +89,19 @@ export const TEACHING_MODES: TeachingModeDefinition[] = [
   { id: 'clinical', label: 'Clinical Teaching', shortDesc: 'Clinical scenarios, differentials, and mechanisms' },
 ];
 
-export type LanguageCode = 'en-US' | 'bn-BD' | 'bn-IN' | 'en-GB';
+export type LanguageCode = 'en-US' | 'bn-BD';
 
 export const LANGUAGE_OPTIONS: { code: LanguageCode; label: string; speechLabel: string }[] = [
-  { code: 'en-US', label: 'English (US)', speechLabel: 'English' },
-  { code: 'en-GB', label: 'English (UK)', speechLabel: 'English' },
-  { code: 'bn-BD', label: 'বাংলা (Bengali / Banglish)', speechLabel: 'Bengali' },
-  { code: 'bn-IN', label: 'বাংলা (India)', speechLabel: 'Bengali' },
+  { code: 'en-US', label: 'English', speechLabel: 'English' },
+  { code: 'bn-BD', label: 'বাংলা', speechLabel: 'Bengali' },
 ];
+
+export function normalizeLanguageCode(raw?: string | null): LanguageCode {
+  if (typeof raw === 'string' && raw.toLowerCase().startsWith('bn')) {
+    return 'bn-BD';
+  }
+  return 'en-US';
+}
 
 export type ClassroomState =
   | 'idle'
@@ -125,7 +130,8 @@ export type BoardActionType =
   | 'UNDERLINE'
   | 'CLEAR_BOARD'
   | 'UPDATE_BOARD'
-  | 'SHOW_IMAGE';
+  | 'SHOW_IMAGE'
+  | 'RENDER_HTML_DIAGRAM';
 
 export type DiagramPresetType =
   | 'force_vector'
@@ -176,6 +182,7 @@ export interface BoardAction {
   flowchart?: FlowchartPayload;
   graph?: GraphPayload;
   imagePrompt?: string;
+  html?: string;
   section?: string;
   status: 'pending' | 'executing' | 'done';
   timestamp: number;
@@ -186,6 +193,8 @@ export interface TeacherTurnResponse {
   sectionTitle?: string;
   spokenText: string;
   questionForStudent?: string;
+  questionOptions?: string[];
+  questionCorrectOption?: string;
   evaluation?: {
     correct: boolean;
     feedback: string;
@@ -197,7 +206,7 @@ export interface TeacherTurnResponse {
   topicComplete?: boolean;
   completionPercent?: number;
   nextSectionHint?: string;
-  providerUsed: 'pollinations-primary' | 'pollinations-fallback' | 'gemini-thinking' | 'starter-lesson';
+  providerUsed: 'pollinations-primary' | 'pollinations-fallback' | 'kilo-backup' | 'ovh-backup' | 'backup-pool' | 'gemini-thinking' | 'starter-lesson';
 }
 
 export interface TranscriptEntry {
@@ -228,6 +237,7 @@ export interface LessonRecord {
   difficultConcepts: string[];
   completedSections: string[];
   bookmarked?: boolean;
+  ownerId?: string;
 }
 
 export type NoteStyleId =
@@ -263,6 +273,7 @@ export interface StudyNoteDocument {
   learningObjectives: string[];
   sections: NoteSection[];
   referencesNote?: string;
+  ownerId?: string;
 }
 
 export type QuestionKind =
@@ -299,6 +310,7 @@ export interface ExamAttempt {
   totalMarks: number;
   weakTopics: string[];
   feedbackSummary: string;
+  ownerId?: string;
 }
 
 export interface FlashcardItem {
@@ -309,6 +321,7 @@ export interface FlashcardItem {
   back: string;
   mastery: number; // 0..5
   nextReviewAt: number;
+  ownerId?: string;
 }
 
 export interface StudyTask {
@@ -317,6 +330,7 @@ export interface StudyTask {
   subjectId: AcademicSubjectId;
   dueDate: string;
   completed: boolean;
+  ownerId?: string;
 }
 
 export interface StudentProfile {

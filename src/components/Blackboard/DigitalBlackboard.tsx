@@ -8,16 +8,29 @@ import {
   FileText,
   History,
   FastForward,
+  Code2,
+  Maximize2,
+  Minimize2,
+  Loader2,
+  ListChecks,
+  CheckCircle2,
+  AlertCircle,
+  Square,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import type { BoardAction } from '../../types/edusage';
+import type { BoardAction, LanguageCode } from '../../types/edusage';
 import { MathFormula } from './MathFormula';
 import { CoordinateGraphSVG, FlowchartSVG, ScientificDiagramSVG } from './ScientificDiagrams';
 import { PollinationsBoardImage } from './PollinationsBoardImage';
+import { HtmlDiagramCard } from './HtmlDiagramCard';
+import { HtmlDiagramStudioModal } from './HtmlDiagramStudioModal';
 import { summarizeBoardHistory } from '../../ai/BoardCommandEngine';
 
 interface DigitalBlackboardProps {
   lessonTitle: string;
   subjectName: string;
+  language?: LanguageCode;
   actions: BoardAction[];
   visibleCount: number;
   isWriting: boolean;
@@ -27,6 +40,18 @@ interface DigitalBlackboardProps {
   onRevealAll: () => void;
   onClearBoard: () => void;
   onGenerateNotes: () => void;
+  onInsertHtmlDiagram?: (html: string, label: string) => void;
+  onUpdateActionHtml?: (actionId: string, nextHtml: string) => void;
+  onRequestFixDiagram?: (currentHtml: string, label?: string) => void;
+  isTeacherThinking?: boolean;
+  thinkingLabel?: string;
+  onCancelThinking?: () => void;
+  pendingQuestion?: string;
+  pendingQuestionOptions?: string[];
+  pendingQuestionCorrect?: string;
+  selectedMcqOption?: string | null;
+  onSelectMcqOption?: (option: string, letter: string) => void;
+  lastEval?: { correct: boolean; feedback: string } | null;
 }
 
 const ACCENT_MAP: Record<string, string> = {
@@ -40,6 +65,7 @@ const ACCENT_MAP: Record<string, string> = {
 export function DigitalBlackboard({
   lessonTitle,
   subjectName,
+  language = 'en-US',
   actions,
   visibleCount,
   isWriting,
@@ -49,10 +75,32 @@ export function DigitalBlackboard({
   onRevealAll,
   onClearBoard,
   onGenerateNotes,
+  onInsertHtmlDiagram,
+  onUpdateActionHtml,
+  onRequestFixDiagram,
+  isTeacherThinking = false,
+  thinkingLabel = 'Teacher is thinking…',
+  onCancelThinking,
+  pendingQuestion,
+  pendingQuestionOptions = [],
+  pendingQuestionCorrect,
+  selectedMcqOption = null,
+  onSelectMcqOption,
+  lastEval = null,
 }: DigitalBlackboardProps) {
   const [zoom, setZoom] = useState(1);
   const [showHistory, setShowHistory] = useState(false);
+  const [diagramStudioOpen, setDiagramStudioOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [mcqMinimized, setMcqMinimized] = useState(false);
+  const boardRef = useRef<HTMLElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (pendingQuestion) {
+      setMcqMinimized(false);
+    }
+  }, [pendingQuestion]);
 
   const visibleActions = useMemo(
     () => actions.slice(0, visibleCount),
@@ -72,10 +120,10 @@ export function DigitalBlackboard({
   const sections = useMemo(() => summarizeBoardHistory(actions), [actions]);
 
   useEffect(() => {
-    if (isWriting && !isQueuePaused && endRef.current) {
-      endRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if ((isWriting && !isQueuePaused) || (isFullscreen && isTeacherThinking)) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [activeCanvasActions.length, isWriting, isQueuePaused]);
+  }, [activeCanvasActions.length, isWriting, isQueuePaused, isFullscreen, isTeacherThinking]);
 
   const scrollToSection = (sectionName: string) => {
     const idx = actions.findIndex((a) => a.section === sectionName);
@@ -86,11 +134,65 @@ export function DigitalBlackboard({
     setShowHistory(false);
   };
 
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isFullscreen && !diagramStudioOpen) {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => {});
+        }
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isFullscreen, diagramStudioOpen]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isFullscreen]);
+
+  const toggleFullscreen = () => {
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      const el = boardRef.current;
+      if (el && typeof el.requestFullscreen === 'function') {
+        el.requestFullscreen().catch(() => {
+          // Restricted iframe context: CSS fixed-viewport fullscreen fallback remains active
+        });
+      }
+    } else {
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        document.exitFullscreen().catch(() => {});
+      }
+      setIsFullscreen(false);
+    }
+  };
+
   return (
     <section
+      ref={boardRef}
       aria-label="Digital Blackboard"
       data-testid="digital-blackboard"
-      className="flex min-h-[380px] flex-1 flex-col overflow-hidden rounded-xl border border-[#2b444d] bg-[#122126] shadow-sm"
+      data-fullscreen={isFullscreen ? 'true' : 'false'}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 flex h-screen w-screen flex-col overflow-hidden rounded-none border-0 bg-[#122126]'
+          : 'flex h-[460px] lg:h-[500px] flex-col overflow-hidden rounded-xl border border-[#2b444d] bg-[#122126] shadow-sm'
+      }
     >
       {/* Blackboard Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#253c45] bg-[#0f1c20] px-4 py-2.5 text-[#dbe7e4]">
@@ -101,10 +203,19 @@ export function DigitalBlackboard({
             <span className="tabular-nums">
               {Math.min(visibleCount, actions.length)}/{actions.length} steps
             </span>
-            {isWriting && (
+            {isWriting && !isTeacherThinking && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-[#f0c969]">{isQueuePaused ? 'Paused' : 'Writing'}</span>
+              </>
+            )}
+            {isTeacherThinking && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1.5 text-[#f0c969]" data-testid="toolbar-thinking-badge">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Thinking
+                </span>
               </>
             )}
           </div>
@@ -167,6 +278,17 @@ export function DigitalBlackboard({
             <History className="h-3.5 w-3.5" />
             Sections
           </button>
+          {onInsertHtmlDiagram && (
+            <button
+              type="button"
+              onClick={() => setDiagramStudioOpen(true)}
+              className="inline-flex items-center gap-1 rounded-md border border-[#2f4d57] px-2.5 py-1.5 text-xs text-[#7dd3fc] hover:bg-[#1a3037] hover:text-white whitespace-nowrap shrink-0"
+              title="Open built-in HTML/SVG Diagram Builder"
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              HTML Diagram
+            </button>
+          )}
           <button
             type="button"
             onClick={onClearBoard}
@@ -175,6 +297,21 @@ export function DigitalBlackboard({
             title="Clear board display (history preserved)"
           >
             <Trash2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-xs whitespace-nowrap shrink-0 ${
+              isFullscreen
+                ? 'border-[#f0c969] bg-[#223941] text-[#f0c969]'
+                : 'border-[#2f4d57] text-[#b3c7cc] hover:bg-[#1a3037] hover:text-white'
+            }`}
+            aria-label={isFullscreen ? 'Exit full screen blackboard' : 'Full screen blackboard'}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? 'Exit full screen (Esc)' : 'Open blackboard in full screen'}
+          >
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {isFullscreen ? 'Exit Full' : 'Full Screen'}
           </button>
           <button
             type="button"
@@ -213,7 +350,9 @@ export function DigitalBlackboard({
       {/* Main Chalkboard Writing Surface */}
       <div className="chalkboard-surface flex-1 overflow-y-auto px-6 py-6 md:px-9 md:py-7">
         <div
-          className="mx-auto max-w-[780px] space-y-4 transition-transform duration-150 origin-top"
+          className={`mx-auto space-y-4 transition-transform duration-150 origin-top ${
+            isFullscreen ? 'max-w-[1040px]' : 'max-w-[780px]'
+          }`}
           style={{ fontSize: `${zoom * 100}%` }}
         >
           {activeCanvasActions.length === 0 ? (
@@ -366,6 +505,19 @@ export function DigitalBlackboard({
                       <PollinationsBoardImage prompt={action.imagePrompt} label={action.label} />
                     </div>
                   ) : null;
+                case 'RENDER_HTML_DIAGRAM':
+                  return action.html ? (
+                    <div id={`board-item-${action.id}`} key={action.id} className="chalk-item-enter">
+                      <HtmlDiagramCard
+                        html={action.html}
+                        label={action.label}
+                        onUpdateHtml={
+                          onUpdateActionHtml ? (nextHtml) => onUpdateActionHtml(action.id, nextHtml) : undefined
+                        }
+                        onRequestFix={onRequestFixDiagram}
+                      />
+                    </div>
+                  ) : null;
                 case 'UPDATE_BOARD':
                   return (
                     <p
@@ -381,9 +533,150 @@ export function DigitalBlackboard({
               }
             })
           )}
+          {isFullscreen && isTeacherThinking && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="fullscreen-thinking-indicator"
+              className="chalk-item-enter mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f0c969]/45 bg-[#192f36]/95 px-5 py-4 text-[#f3f6f4] shadow-lg"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#f0c969]/50 bg-[#263f46] text-[#f0c969]">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#f0c969]">
+                    <span>{thinkingLabel}</span>
+                    <span className="inline-flex items-center gap-1" aria-hidden="true">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0c969]" />
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0c969] [animation-delay:180ms]" />
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0c969] [animation-delay:360ms]" />
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#b7cbd1]">
+                    Preparing the next chalkboard explanation, equations, or question for you.
+                  </p>
+                </div>
+              </div>
+              {onCancelThinking && (
+                <button
+                  type="button"
+                  onClick={onCancelThinking}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#fda4af]/50 bg-[#3a2026]/80 px-3 py-1.5 text-xs font-medium text-[#fecdd3] hover:bg-[#4c2830]"
+                >
+                  <Square className="h-3 w-3" />
+                  Stop
+                </button>
+              )}
+            </div>
+          )}
           <div ref={endRef} className="h-4" />
         </div>
       </div>
+
+      {/* Fullscreen Teacher Check-In MCQ & Evaluation Dock */}
+      {isFullscreen && (pendingQuestion || lastEval) && (
+        <div
+          data-testid="fullscreen-mcq-dock"
+          className="border-t border-[#2c4a54] bg-[#0e1c21]/95 px-5 py-3.5 text-[#f3f6f4] backdrop-blur-sm md:px-9"
+        >
+          <div className="mx-auto max-w-[1040px] space-y-2.5">
+            {lastEval && (
+              <div
+                className={`flex items-start gap-2 rounded-lg border px-3.5 py-2 text-xs ${
+                  lastEval.correct
+                    ? 'border-emerald-500/50 bg-emerald-950/55 text-emerald-100'
+                    : 'border-amber-500/50 bg-amber-950/55 text-amber-100'
+                }`}
+              >
+                {lastEval.correct ? (
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                )}
+                <span>
+                  <strong>{lastEval.correct ? 'Correct: ' : 'Keep refining: '}</strong>
+                  {lastEval.feedback}
+                </span>
+              </div>
+            )}
+
+            {pendingQuestion && (
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <ListChecks className="mt-0.5 h-4 w-4 shrink-0 text-[#f0c969]" />
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#f0c969]">
+                        Teacher Question {pendingQuestionOptions.length >= 2 ? '· Click the correct answer' : ''}
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium leading-snug text-[#f3f6f4] md:text-base">
+                        {pendingQuestion}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMcqMinimized((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded border border-[#2f4d57] px-2 py-1 text-[11px] text-[#b7cbd1] hover:bg-[#1a3037] hover:text-white"
+                    aria-label={mcqMinimized ? 'Show MCQ choices' : 'Minimize question dock'}
+                  >
+                    {mcqMinimized ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    {mcqMinimized ? 'Show' : 'Hide'}
+                  </button>
+                </div>
+
+                {!mcqMinimized && pendingQuestionOptions.length >= 2 && onSelectMcqOption && (
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {pendingQuestionOptions.map((option, idx) => {
+                      const letter = String.fromCharCode(65 + idx);
+                      const isPicked = selectedMcqOption === option;
+                      const matchesCorrect =
+                        Boolean(pendingQuestionCorrect) &&
+                        option.trim().toLowerCase() === pendingQuestionCorrect!.trim().toLowerCase();
+                      const optionStyle = isPicked
+                        ? matchesCorrect
+                          ? 'border-emerald-400 bg-emerald-950/75 text-emerald-100'
+                          : 'border-amber-400 bg-amber-950/75 text-amber-100'
+                        : 'border-[#33535e] bg-[#16282e] text-[#e6eeec] hover:border-[#f0c969] hover:bg-[#1d343c]';
+                      return (
+                        <button
+                          key={`fs-${letter}-${option}`}
+                          type="button"
+                          disabled={isTeacherThinking}
+                          onClick={() => onSelectMcqOption(option, letter)}
+                          className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left text-xs leading-snug transition-colors disabled:opacity-60 md:text-sm ${optionStyle}`}
+                        >
+                          <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-current/35 font-mono text-[11px] font-semibold">
+                            {letter}
+                          </span>
+                          <span className="flex-1">{option}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {!mcqMinimized && pendingQuestionOptions.length < 2 && (
+                  <p className="mt-2 text-xs text-[#9cb6be]">
+                    Exit full screen to type or speak a free-text reply for this open-ended question.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {onInsertHtmlDiagram && (
+        <HtmlDiagramStudioModal
+          open={diagramStudioOpen}
+          subjectName={subjectName}
+          language={language}
+          onClose={() => setDiagramStudioOpen(false)}
+          onInsertDiagram={onInsertHtmlDiagram}
+        />
+      )}
     </section>
   );
 }

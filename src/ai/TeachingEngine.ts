@@ -24,7 +24,7 @@ export const MAX_AUTO_SECTIONS = 12;
 
 export interface StudentInteractionParams extends StartLessonParams {
   studentMessage: string;
-  interactionType: 'question' | 'answer' | 'interruption' | 'continue' | 'auto_continue' | 'simplify' | 'example';
+  interactionType: 'question' | 'answer' | 'interruption' | 'continue' | 'auto_continue' | 'simplify' | 'example' | 'quiz';
   useDeepReasoning?: boolean;
   completedSections?: string[];
   nextSectionHint?: string;
@@ -111,6 +111,7 @@ Introduce the topic warmly like a real university professor, write the lesson he
       auto_continue: `You are running in Full-Topic Continuous Lecture Mode for "${params.topic}". Do NOT stop, pause, or ask the student to reply before continuing—deliver a brief rhetorical check-in if helpful, keep question_for_student omitted, and smoothly teach the NEXT uncovered section.${nextHint} Already covered sections (DO NOT repeat these): ${coveredList}. Update completion_percent honestly (e.g. +15 to +25% per section). Set topic_complete: true and completion_percent: 100 ONLY when fundamentals, core mechanisms/derivations, worked examples, key distinctions/misconceptions, and a final wrap-up summary are ALL complete.`,
       simplify: `The student found the last concept difficult. Stop advancing, re-explain it from first principles using simpler language and a relatable everyday analogy, and write a clean breakdown on the board.`,
       example: `Provide a concrete worked example, numerical calculation, or real-world clinical/practical case for the current concept in "${params.topic}". Show every step on the board.`,
+      quiz: `Pause briefly like a real professor and ask the student ONE thoughtful check-for-understanding question about "${params.topic}" based on what has been taught so far. Set "question_for_student" clearly, provide exactly 4 plausible, concise options in "question_options", and set "question_correct_option" to the exact best option text. Do NOT reveal the answer in "spoken_text" or on the board yet.`,
     };
 
     const userPrompt = directiveMap[params.interactionType];
@@ -150,6 +151,13 @@ export function buildInstantNewtonStarterLesson(): TeacherTurnResponse {
       "Welcome! Today we are going to learn Newton's laws of motion. Before we begin, let's understand what force really means: it is not just a push or a pull, it is any interaction capable of changing an object's state of motion. Look at the force diagram appearing on the board—when an applied push exceeds friction, the object accelerates in the direction of the net force.",
     questionForStudent:
       'If a book rests quietly on a wooden table, does that mean zero forces are acting on it, or are the forces balanced?',
+    questionOptions: [
+      'Zero forces act on the book at all',
+      'Gravity and the normal force are balanced (net force = 0)',
+      'Only gravity acts downward on the book',
+      'Friction pushes the book upward continuously',
+    ],
+    questionCorrectOption: 'Gravity and the normal force are balanced (net force = 0)',
     actions: [
       { type: 'WRITE_HEADING', content: "Newton's Laws of Motion", accent: 'default' },
       {
@@ -191,6 +199,13 @@ export function buildInstantBetaBlockerStarterLesson(): TeacherTurnResponse {
       'Welcome to Pharmacology. Today we explore how beta blockers protect the heart and lower blood pressure. First, let us recall what beta-1 receptors do in the myocardium: when norepinephrine binds them, heart rate and contractility rise. By competitively blocking these receptors, beta blockers calm cardiac workload and reduce oxygen demand.',
     questionForStudent:
       'When beta-1 receptors in the SA node and myocardium are selectively blocked, what happens to heart rate and myocardial oxygen demand?',
+    questionOptions: [
+      'Both heart rate and oxygen demand decrease',
+      'Heart rate increases while oxygen demand decreases',
+      'Both heart rate and oxygen demand increase',
+      'Neither heart rate nor oxygen demand changes',
+    ],
+    questionCorrectOption: 'Both heart rate and oxygen demand decrease',
     actions: [
       { type: 'WRITE_HEADING', content: 'Beta-Adrenergic Receptor Antagonists', accent: 'default' },
       {
